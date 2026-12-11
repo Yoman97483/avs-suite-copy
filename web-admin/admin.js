@@ -67,6 +67,8 @@ function refreshActivePointageView() {
       void loadInterventions();
     } else if (activeTabId === 'intervention-bilan-tab') {
       void loadInterventionBilan();
+    } else if (activeTabId === 'caroline-km-tab') {
+      void loadCarolineKmReport();
     } else if (activeTabId === 'schedule-tab') {
       void loadEmployeeSchedule();
     } else if (activeTabId === 'pointages-tab') {
@@ -669,6 +671,8 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     } else if (tabId === 'intervention-bilan-tab') {
       loadInterventionBilanLookups();
       loadInterventionBilan();
+    } else if (tabId === 'caroline-km-tab') {
+      void loadCarolineKmReport();
     } else if (tabId === 'schedule-tab') {
       loadScheduleLookups().then(() => {
         setScheduleCurrentWeekIfEmpty();
@@ -2867,6 +2871,89 @@ function setupSummaryGroupToggle(tbody, scope) {
 setupSummaryGroupToggle(employeeMonthSummaryTableBody, 'employee');
 setupSummaryGroupToggle(clientMonthlyBilanTableBody, 'client');
 setupSummaryGroupToggle(interventionBilanTableBody, 'intervention-bilan');
+
+const carolineKmTableBody = document.getElementById('caroline-km-table-body');
+const carolineKmScope = 'caroline-km';
+const mileageNumber = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
+const mileageEuros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+let carolineKmRequest = 0;
+setupSummaryGroupToggle(carolineKmTableBody, carolineKmScope);
+
+async function loadCarolineKmReport() {
+  if (!carolineKmTableBody) return;
+  const request = ++carolineKmRequest;
+  if (!carolineKmTableBody.rows.length) {
+    carolineKmTableBody.innerHTML = '<tr><td colspan="4">Chargement…</td></tr>';
+  }
+  const { data: years, error } = await supabase.rpc('get_caroline_km_report');
+  if (request !== carolineKmRequest) return;
+  if (error || !years?.length) {
+    carolineKmTableBody.innerHTML = error
+      ? '<tr><td colspan="4">Le relevé kilométrique n’a pas pu être chargé.</td></tr>'
+      : '<tr><td colspan="4">Aucun trajet comptabilisé.</td></tr>';
+    return;
+  }
+
+  const rows = document.createDocumentFragment();
+  const missingLabel = (count) =>
+    Number(count) > 0 ? ` · Provisoire : ${mileageNumber.format(count)} trajet(s) sans distance` : '';
+  for (const year of years) {
+    const yearKey = String(year.year);
+    const annualLabel = year.final_amount != null
+      ? ` · Montant définitif : ${mileageEuros.format(year.final_amount)}`
+      : year.closed ? ' · Montant définitif en attente des distances' : ' · Année en cours';
+    appendSummaryGroupRow(rows,
+      escapeHtml(`${yearKey} · ${mileageNumber.format(year.km)} km${missingLabel(year.missing)}${annualLabel}`),
+      4, yearKey, carolineKmScope, 'year');
+
+    for (const month of year.months) {
+      const monthKey = month.month_start.slice(0, 7);
+      const monthLabel = formatMonthYearLabel(year.year, Number(monthKey.slice(5)));
+      const label = `${monthLabel} · ${mileageNumber.format(month.km)} km`
+        + ` · Si ≤ 5 000 km/an : ${mileageEuros.format(month.low_estimate)}`
+        + ` · Si > 5 000 km/an : ${mileageEuros.format(month.high_estimate)}`
+        + missingLabel(month.missing);
+      appendSummaryGroupRow(rows, escapeHtml(label), 4, monthKey, carolineKmScope, 'month');
+      rows.lastElementChild.dataset.yearKey = yearKey;
+
+      if (!month.trips.length) {
+        const row = document.createElement('tr');
+        row.className = 'summary-detail-row';
+        Object.assign(row.dataset, { yearKey, monthKey });
+        const cell = row.insertCell();
+        cell.colSpan = 4;
+        cell.textContent = 'Aucun trajet comptabilisé ce mois-ci.';
+        rows.appendChild(row);
+      }
+
+      let previousWeek = null;
+      for (const trip of month.trips) {
+        const weekKey = `${monthKey}:${trip.week_start}`;
+        if (previousWeek !== weekKey) {
+          appendSummaryGroupRow(rows, escapeHtml(getInterventionBilanWeekInfo(trip.date).label),
+            4, weekKey, carolineKmScope, 'week');
+          Object.assign(rows.lastElementChild.dataset, { yearKey, monthKey });
+          previousWeek = weekKey;
+        }
+        const row = document.createElement('tr');
+        row.className = 'summary-detail-row';
+        Object.assign(row.dataset, { yearKey, monthKey, weekKey });
+        const dateLabel = trip.date.split('-').reverse().join('/');
+        for (const value of [
+          dateLabel,
+          trip.departure,
+          trip.arrival,
+          trip.km == null ? 'Distance manquante' : mileageNumber.format(trip.km),
+        ]) {
+          row.insertCell().textContent = value;
+        }
+        rows.appendChild(row);
+      }
+    }
+  }
+  carolineKmTableBody.replaceChildren(rows);
+  updateSummaryGroupVisibility(carolineKmTableBody, carolineKmScope);
+}
 
 function getInterventionBilanWeekInfo(dateStr) {
   if (!dateStr) {

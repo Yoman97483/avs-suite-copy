@@ -110,6 +110,7 @@
           <button class="tab-btn" data-tab="employees-tab">Employés</button>
           <button class="tab-btn" data-tab="clients-tab">Clients</button>
           <button class="tab-btn" data-tab="intervention-bilan-tab">Les interventions</button>
+          <button class="tab-btn" data-tab="caroline-km-tab">Forfait km Caroline</button>
           <button class="tab-btn" data-tab="schedule-tab">Emploi du temps</button>
           <button class="tab-btn" data-tab="pointages-tab">Pointages</button>
           <button class="tab-btn" data-tab="employee-month-summary-tab">Bilan heure employé</button>
@@ -319,6 +320,20 @@
         </section>
 
         <!-- BILAN INTERVENTION -->
+        <section id="caroline-km-tab" class="tab">
+          <h2>Forfait km Caroline</h2>
+          <div class="card">
+            <h3>Caroline Tuduri</h3>
+            <p class="hint">Distances routières estimées pour les interventions faites ou validées, avec départ et retour à AVS (4 chemin des Pamplemousses, 97450 Saint-Louis).</p>
+            <table class="data-table">
+              <thead>
+                <tr><th>Date</th><th>Départ</th><th>Arrivée</th><th>Distance (km)</th></tr>
+              </thead>
+              <tbody id="caroline-km-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+
         <section id="intervention-bilan-tab" class="tab">
           <h2>Les interventions</h2>
           <p class="hint">
@@ -596,6 +611,6 @@
       </section>
     </main>
 
-    <script type="module" src="./admin.js?v=20260716-9"></script>
+    <script type="module" src="./admin.js?v=20261211-1"></script>
   </body>
 </html>
