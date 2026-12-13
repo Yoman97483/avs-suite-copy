@@ -2899,6 +2899,47 @@ const mileageEuros = new Intl.NumberFormat('fr-FR', { style: 'currency', currenc
 let carolineKmRequest = 0;
 setupSummaryGroupToggle(carolineKmTableBody, carolineKmScope);
 
+function renderCarolineAnnualKmSummary(year) {
+  const yearKey = String(year.year);
+  const monthsByStart = new Map(year.months.map((month) => [month.month_start, month]));
+  const monthRows = Array.from({ length: 12 }, (_, index) => {
+    const number = index + 1;
+    const key = `${yearKey}-${String(number).padStart(2, '0')}-01`;
+    const month = monthsByStart.get(key);
+    const label = formatMonthYearLabel(year.year, number);
+    let distance = 'Aucune donnée enregistrée';
+    if (month?.km != null) {
+      distance = `${mileageNumber.format(month.km)} km`;
+      if (Number(month.missing) > 0) {
+        distance += ` · ${mileageNumber.format(month.missing)} trajet(s) sans distance`;
+      }
+    }
+    return `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(distance)}</td></tr>`;
+  }).join('');
+  const totalLabel = Number(year.missing) > 0 ? 'Total annuel provisoire' : 'Total annuel enregistré';
+  const finalAmount = year.final_amount == null
+    ? 'En attente des distances'
+    : mileageEuros.format(year.final_amount);
+
+  const row = document.createElement('tr');
+  row.className = 'summary-detail-row';
+  row.dataset.yearKey = yearKey;
+  row.innerHTML = `
+    <td colspan="4">
+      <table class="caroline-km-annual-table">
+        <caption>Bilan annuel ${escapeHtml(yearKey)} : kilomètres par mois</caption>
+        <thead><tr><th scope="col">Mois</th><th scope="col">Kilomètres enregistrés</th></tr></thead>
+        <tbody>${monthRows}</tbody>
+        <tfoot>
+          <tr><th scope="row">${totalLabel}</th><td>${mileageNumber.format(year.km)} km</td></tr>
+          <tr><th scope="row">Montant définitif</th><td>${escapeHtml(finalAmount)}</td></tr>
+        </tfoot>
+      </table>
+    </td>
+  `;
+  return row;
+}
+
 async function loadCarolineKmReport() {
   if (!carolineKmTableBody) return;
   const request = ++carolineKmRequest;
@@ -2919,12 +2960,12 @@ async function loadCarolineKmReport() {
     Number(count) > 0 ? ` · Provisoire : ${mileageNumber.format(count)} trajet(s) sans distance` : '';
   for (const year of years) {
     const yearKey = String(year.year);
-    const annualLabel = year.final_amount != null
-      ? ` · Montant définitif : ${mileageEuros.format(year.final_amount)}`
-      : year.closed ? ' · Montant définitif en attente des distances' : ' · Année en cours';
+    const annualLabel = year.closed ? '' : ' · Année en cours';
     appendSummaryGroupRow(rows,
       escapeHtml(`${yearKey} · ${mileageNumber.format(year.km)} km${missingLabel(year.missing)}${annualLabel}`),
       4, yearKey, carolineKmScope, 'year');
+
+    if (year.closed) rows.appendChild(renderCarolineAnnualKmSummary(year));
 
     for (const month of year.months) {
       const monthKey = month.month_start.slice(0, 7);
