@@ -3741,76 +3741,114 @@ if (missingDistancesTableBody) {
 
 // --------- Gestion Pointages ---------
 
-async function loadPointages() {
-  if (!pointagesTableBody) return;
+const pointagesScope = 'pointages';
+const pointageDayFormatter = new Intl.DateTimeFormat('fr-FR', {
+  timeZone: 'Indian/Reunion',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+let pointagesRequest = 0;
+setupSummaryGroupToggle(pointagesTableBody, pointagesScope);
 
-  const hadRowsBefore = pointagesTableBody.querySelector('tr');
+async function fetchPointageHistory(isCurrent) {
+  const pageSize = 500;
+  const pointages = new Map();
+  for (let offset = 0; isCurrent(); offset += pageSize) {
+    const { data, error } = await supabase
+      .from('pointages')
+      .select(`
+        id,
+        type,
+        timestamp,
+        latitude,
+        longitude,
+        accuracy,
+        intervention:interventions(
+          date,
+          client:clients(name),
+          employee:employees(first_name, last_name)
+        )
+      `)
+      .order('timestamp', { ascending: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + pageSize - 1);
 
-  const { data, error } = await supabase
-    .from('pointages')
-    .select(`
-      id,
-      type,
-      timestamp,
-      latitude,
-      longitude,
-      accuracy,
-      created_at,
-      intervention:interventions(
-        date,
-        client:clients(name),
-        employee:employees(first_name, last_name)
-      )
-    `)
-    .order('timestamp', { ascending: false });
-
-  if (error) {
-    if (!hadRowsBefore) {
-      pointagesTableBody.innerHTML =
-        '<tr><td colspan="9">Erreur : ' +
-        (error.message ?? 'chargement impossible') +
-        '</td></tr>';
-    }
-    return;
+    if (!isCurrent()) return null;
+    if (error) throw error;
+    const page = data ?? [];
+    for (const pointage of page) pointages.set(pointage.id, pointage);
+    if (page.length < pageSize) return [...pointages.values()];
   }
+  return null;
+}
 
-  const pointages = data ?? [];
+function getPointageGroupDate(pointage) {
+  if (pointage.intervention?.date) return pointage.intervention.date;
+  const timestamp = new Date(pointage.timestamp ?? NaN);
+  if (!Number.isFinite(timestamp.getTime())) return '';
+  const parts = Object.fromEntries(
+    pointageDayFormatter.formatToParts(timestamp).map(({ type, value }) => [type, value])
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
 
-  if (pointages.length === 0) {
-    if (!hadRowsBefore) {
-      pointagesTableBody.innerHTML =
-        '<tr><td colspan="9">Aucun pointage.</td></tr>';
+function renderPointageHistory(pointages) {
+  const rows = document.createDocumentFragment();
+  const grouped = pointages
+    .map((pointage) => ({ pointage, date: getPointageGroupDate(pointage) }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  let currentYear = null;
+  let currentMonth = null;
+  let currentWeek = null;
+
+  for (const { pointage: p, date } of grouped) {
+    const week = getInterventionBilanWeekInfo(date);
+    const month = getMonthParts(week.groupDate || date);
+    const yearKey = month.year == null ? 'annee-inconnue' : String(month.year);
+    const monthKey = month.key || 'mois-inconnu';
+    const weekKey = `${monthKey}:${week.weekKey}`;
+
+    if (yearKey !== currentYear) {
+      currentYear = yearKey;
+      currentMonth = currentWeek = null;
+      appendSummaryGroupRow(rows, month.year == null ? 'Année non renseignée' : yearKey,
+        9, yearKey, pointagesScope, 'year');
     }
-    return;
-  }
+    if (monthKey !== currentMonth) {
+      currentMonth = monthKey;
+      currentWeek = null;
+      appendSummaryGroupRow(rows, month.label || 'Mois non renseigné',
+        9, monthKey, pointagesScope, 'month');
+      rows.lastElementChild.dataset.yearKey = yearKey;
+    }
+    if (weekKey !== currentWeek) {
+      currentWeek = weekKey;
+      appendSummaryGroupRow(rows, week.label, 9, weekKey, pointagesScope, 'week');
+      Object.assign(rows.lastElementChild.dataset, { yearKey, monthKey });
+    }
 
-  pointagesTableBody.innerHTML = '';
-
-  pointages.forEach((p) => {
     const tr = document.createElement('tr');
-
+    tr.className = 'summary-detail-row';
+    Object.assign(tr.dataset, { id: p.id, yearKey, monthKey, weekKey });
     const dateInterv = p.intervention?.date
-      ? new Date(p.intervention.date).toLocaleDateString('fr-FR')
+      ? p.intervention.date.split('-').reverse().join('/')
       : '';
-
     const employeeName = p.intervention?.employee
       ? `${p.intervention.employee.first_name ?? ''} ${
           p.intervention.employee.last_name ?? ''
         }`.trim()
       : '';
-
     const clientName = p.intervention?.client?.name ?? '';
-
     const pointageTime = p.timestamp
-      ? new Date(p.timestamp).toLocaleString('fr-FR')
+      ? new Date(p.timestamp).toLocaleString('fr-FR', { timeZone: 'Indian/Reunion' })
       : '';
 
-    tr.dataset.id = p.id;
     tr.innerHTML = `
       <td>${dateInterv}</td>
-      <td>${employeeName}</td>
-      <td>${clientName}</td>
-      <td>${p.type ?? ''}</td>
+      <td>${escapeHtml(employeeName)}</td>
+      <td>${escapeHtml(clientName)}</td>
+      <td>${escapeHtml(p.type ?? '')}</td>
       <td>${pointageTime}</td>
       <td>${p.latitude != null ? p.latitude.toFixed(5) : ''}</td>
       <td>${p.longitude != null ? p.longitude.toFixed(5) : ''}</td>
@@ -3821,8 +3859,33 @@ async function loadPointages() {
         </div>
       </td>
     `;
-    pointagesTableBody.appendChild(tr);
-  });
+    rows.appendChild(tr);
+  }
+  pointagesTableBody.replaceChildren(rows);
+  updateSummaryGroupVisibility(pointagesTableBody, pointagesScope);
+}
+
+async function loadPointages() {
+  if (!pointagesTableBody) return;
+  const request = ++pointagesRequest;
+  const isCurrent = () => request === pointagesRequest;
+  if (!pointagesTableBody.querySelector('tr[data-id]')) {
+    pointagesTableBody.innerHTML = '<tr><td colspan="9">Chargement…</td></tr>';
+  }
+  try {
+    const pointages = await fetchPointageHistory(isCurrent);
+    if (!isCurrent() || pointages === null) return;
+    if (pointages.length) {
+      renderPointageHistory(pointages);
+    } else {
+      pointagesTableBody.innerHTML = '<tr><td colspan="9">Aucun pointage.</td></tr>';
+    }
+  } catch (error) {
+    if (!isCurrent()) return;
+    pointagesTableBody.innerHTML = `<tr><td colspan="9">Erreur : ${
+      escapeHtml(error?.message ?? 'chargement impossible')
+    }</td></tr>`;
+  }
 }
 
 if (pointagesTableBody) {
