@@ -45,6 +45,7 @@ begin
     into v_html from private.caroline_km_months;
   if v_html is null or v_html not like '%<table%'
     or v_html not like '%Pamplemousses%' or v_html not like '%5 000 km%'
+    or v_html like '%non relev&eacute;es au compteur%'
   then raise exception 'Incorrect mail format'; end if;
 
   if has_function_privilege('anon', 'public.get_caroline_km_report()', 'EXECUTE')
