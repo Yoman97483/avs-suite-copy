@@ -359,6 +359,7 @@ const interventionBilanEmployeeSelect = document.getElementById('intervention-bi
 const interventionBilanDateInput = document.getElementById('intervention-bilan-date');
 const interventionBilanStartTimeInput = document.getElementById('intervention-bilan-start-time');
 const interventionBilanEndTimeInput = document.getElementById('intervention-bilan-end-time');
+const interventionBilanOneOffInput = document.getElementById('intervention-bilan-one-off');
 const interventionBilanResetBtn = document.getElementById('intervention-bilan-reset-btn');
 const interventionBilanFormMessage = document.getElementById('intervention-bilan-form-message');
 
@@ -373,6 +374,7 @@ const scheduleClientSelect = document.getElementById('schedule-client-id');
 const scheduleDateInput = document.getElementById('schedule-date');
 const scheduleStartTimeInput = document.getElementById('schedule-start-time');
 const scheduleEndTimeInput = document.getElementById('schedule-end-time');
+const scheduleOneOffInput = document.getElementById('schedule-one-off');
 const scheduleNewBtn = document.getElementById('schedule-new-btn');
 const scheduleFormMessage = document.getElementById('schedule-form-message');
 const scheduleWeekTitle = document.getElementById('schedule-week-title');
@@ -1226,7 +1228,18 @@ function resetInterventionBilanForm() {
   interventionBilanDateInput.value = '';
   interventionBilanStartTimeInput.value = '';
   interventionBilanEndTimeInput.value = '';
+  if (interventionBilanOneOffInput) interventionBilanOneOffInput.checked = false;
   setInterventionBilanFormMessage('');
+}
+
+function syncOneOffInterventionForms(id, isOneOff) {
+  if (!id) return;
+  if (interventionBilanIdInput?.value === id && interventionBilanOneOffInput) {
+    interventionBilanOneOffInput.checked = isOneOff;
+  }
+  if (scheduleInterventionIdInput?.value === id && scheduleOneOffInput) {
+    scheduleOneOffInput.checked = isOneOff;
+  }
 }
 
 function normalizeInterventionState(value) {
@@ -1826,6 +1839,7 @@ function resetScheduleForm() {
   if (scheduleDateInput) scheduleDateInput.value = scheduleWeekStartInput?.value || '';
   if (scheduleStartTimeInput) scheduleStartTimeInput.value = '';
   if (scheduleEndTimeInput) scheduleEndTimeInput.value = '';
+  if (scheduleOneOffInput) scheduleOneOffInput.checked = false;
   setScheduleFormMessage('');
 }
 
@@ -1905,7 +1919,7 @@ async function duplicateCurrentWeekToNextWeek(employeeId = null, options = {}) {
   const targetTo = dateToInputValue(followingMonday);
 
   let sourceQuery = supabase
-    .from('interventions_progress_admin')
+    .from('interventions')
     .select(`
       id,
       client_id,
@@ -1914,6 +1928,7 @@ async function duplicateCurrentWeekToNextWeek(employeeId = null, options = {}) {
       start_time_planned,
       end_time_planned
     `)
+    .eq('is_one_off', false)
     .gte('date', sourceFrom)
     .lt('date', sourceTo)
     .order('date', { ascending: true })
@@ -2231,6 +2246,7 @@ if (scheduleForm) {
     const date = scheduleDateInput?.value || null;
     const start_time_planned = scheduleStartTimeInput?.value || null;
     const end_time_planned = scheduleEndTimeInput?.value || null;
+    const is_one_off = scheduleOneOffInput?.checked === true;
 
     if (!employee_id || !client_id || !date || !start_time_planned || !end_time_planned) {
       setScheduleFormMessage(
@@ -2252,13 +2268,16 @@ if (scheduleForm) {
       if (id) {
         const { error } = await supabase
           .from('interventions')
-          .update({ employee_id, client_id, date, start_time_planned, end_time_planned })
-          .eq('id', id);
+          .update({ employee_id, client_id, date, start_time_planned, end_time_planned, is_one_off })
+          .eq('id', id)
+          .select('id')
+          .single();
         if (error) throw error;
+        syncOneOffInterventionForms(id, is_one_off);
         setScheduleFormMessage('Intervention mise à jour dans le planning.');
       } else {
         const { error } = await supabase.from('interventions').insert([
-          { employee_id, client_id, date, start_time_planned, end_time_planned, status: 'planned' },
+          { employee_id, client_id, date, start_time_planned, end_time_planned, is_one_off, status: 'planned' },
         ]);
         if (error) throw error;
         setScheduleFormMessage('Intervention ajoutée au planning.');
@@ -2318,7 +2337,7 @@ if (scheduleTableBody) {
 
       const { data, error } = await supabase
         .from('interventions')
-        .select('id, client_id, employee_id, date, start_time_planned, end_time_planned')
+        .select('id, client_id, employee_id, date, start_time_planned, end_time_planned, is_one_off')
         .eq('id', id)
         .maybeSingle();
 
@@ -2336,6 +2355,7 @@ if (scheduleTableBody) {
       if (scheduleDateInput) scheduleDateInput.value = data.date || '';
       if (scheduleStartTimeInput) scheduleStartTimeInput.value = data.start_time_planned || '';
       if (scheduleEndTimeInput) scheduleEndTimeInput.value = data.end_time_planned || '';
+      if (scheduleOneOffInput) scheduleOneOffInput.checked = data.is_one_off === true;
       setScheduleFormMessage("Modification d'une intervention du planning.");
       scheduleForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'schedule-delete') {
@@ -3197,6 +3217,7 @@ if (interventionBilanForm) {
     const date = interventionBilanDateInput.value || null;
     const start_time_planned = interventionBilanStartTimeInput.value || null;
     const end_time_planned = interventionBilanEndTimeInput.value || null;
+    const is_one_off = interventionBilanOneOffInput?.checked === true;
 
     if (!client_id || !employee_id || !date) {
       setInterventionBilanFormMessage('Client, employé et date sont obligatoires.', 'error');
@@ -3208,13 +3229,16 @@ if (interventionBilanForm) {
       if (id) {
         const { error } = await supabase
           .from('interventions')
-          .update({ client_id, employee_id, date, start_time_planned, end_time_planned })
-          .eq('id', id);
+          .update({ client_id, employee_id, date, start_time_planned, end_time_planned, is_one_off })
+          .eq('id', id)
+          .select('id')
+          .single();
         if (error) throw error;
+        syncOneOffInterventionForms(id, is_one_off);
         successMessage = 'Intervention mise à jour.';
       } else {
         const { error } = await supabase.from('interventions').insert([
-          { client_id, employee_id, date, start_time_planned, end_time_planned, status: 'planned' },
+          { client_id, employee_id, date, start_time_planned, end_time_planned, is_one_off, status: 'planned' },
         ]);
         if (error) throw error;
         successMessage = 'Intervention ajoutée.';
@@ -3268,7 +3292,7 @@ if (interventionBilanTableBody) {
       await loadInterventionBilanLookups();
       const { data, error } = await supabase
         .from('interventions')
-        .select('id, client_id, employee_id, date, start_time_planned, end_time_planned')
+        .select('id, client_id, employee_id, date, start_time_planned, end_time_planned, is_one_off')
         .eq('id', id)
         .maybeSingle();
 
@@ -3286,6 +3310,7 @@ if (interventionBilanTableBody) {
       interventionBilanDateInput.value = data.date || '';
       interventionBilanStartTimeInput.value = data.start_time_planned || '';
       interventionBilanEndTimeInput.value = data.end_time_planned || '';
+      if (interventionBilanOneOffInput) interventionBilanOneOffInput.checked = data.is_one_off === true;
       setInterventionBilanFormMessage("Modification de l'intervention.");
       interventionBilanForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
